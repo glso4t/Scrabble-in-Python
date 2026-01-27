@@ -1,56 +1,92 @@
+# -*- coding: utf-8 -*-
+# classes.py
 import random
 import itertools
 import json
+from collections import Counter
+
+DICT_PATH = "greek7.txt"
+SAVE_PATH = "game_data.json"
+
+# Ένας κοινός πίνακας πόντων για όλους (Game/Player/Computer)
+LETTER_POINTS = {
+    'Α': 1, 'Ε': 1, 'Η': 1, 'Ι': 1, 'Ν': 1, 'Ο': 1, 'Σ': 1, 'Τ': 1,
+    'Κ': 2, 'Π': 2, 'Ρ': 2, 'Υ': 2,
+    'Λ': 3, 'Μ': 3, 'Ω': 3,
+    'Γ': 4, 'Δ': 4,
+    'Β': 8, 'Φ': 8, 'Χ': 8,
+    'Ζ': 10, 'Θ': 10, 'Ξ': 10, 'Ψ': 10,
+    ' ': 0,  # blank
+}
+
+def load_valid_words(path=DICT_PATH):
+    with open(path, "r", encoding="utf-8") as f:
+        # set για O(1) lookup
+        return set(line.strip().upper() for line in f if line.strip())
+
+VALID_WORDS = load_valid_words()
+
+def can_form_word(word: str, rack_letters: list[str]) -> bool:
+    """
+    Ελέγχει ΠΛΗΘΟΣ γραμμάτων και επιτρέπει blanks (' ') σαν wildcard.
+    """
+    word = word.strip().upper()
+    rack = Counter(rack_letters)
+    needed = Counter(word)
+
+    blanks = rack.get(' ', 0)
+
+    for ch, cnt in needed.items():
+        have = rack.get(ch, 0)
+        if have >= cnt:
+            continue
+        # λείπουν (cnt - have) γράμματα -> κάλυψε με blanks
+        missing = cnt - have
+        blanks -= missing
+        if blanks < 0:
+            return False
+
+    return True
 
 
 class GameEncoder(json.JSONEncoder):
     def default(self, obj):
         if isinstance(obj, Game):
-            return {
-                'players': obj.players,
-                'num_letters': obj.num_letters,
-            }
+            return {'players': obj.players, 'num_letters': obj.num_letters}
         if isinstance(obj, Human):
-            return {
-                'name': obj.name,
-                'score': obj.score,
-                'letters': obj.letters,
-            }
+            return {'name': obj.name, 'score': obj.score, 'letters': obj.letters}
         if isinstance(obj, Computer):
-            return {
-                'name': obj.name,
-                'score': obj.score,
-            }
+            return {'name': obj.name, 'score': obj.score, 'letters': obj.letters, 'mode': obj.mode}
         return super().default(obj)
+
 
 class SakClass:
     def __init__(self):
+        # Προσοχή: είχες 2 blanks με συχνότητα 0 -> δεν εμφανίζονταν ποτέ.
+        # Επίσης είχες διπλό 'Ο'. Αν ήθελες 'Ω', το διορθώνω εδώ.
         self.letters = [
             ('Α', 12), ('Ε', 8), ('Η', 7), ('Ι', 8), ('Ν', 6), ('Ο', 9), ('Σ', 7), ('Τ', 8),
             ('Κ', 4), ('Π', 4), ('Ρ', 5), ('Υ', 4),
-            ('Λ', 3), ('Μ', 3), ('Ο', 3),
+            ('Λ', 3), ('Μ', 3), ('Ω', 3),
             ('Γ', 2), ('Δ', 2),
             ('Β', 1), ('Φ', 1), ('Χ', 1),
             ('Ζ', 1), ('Θ', 1), ('Ξ', 1), ('Ψ', 1),
-            (' ', 0), (' ', 0)
+            (' ', 2),  # 2 blanks
         ]
         self.bag = self.randomize_sak()
 
     def randomize_sak(self):
         sak = []
         for letter, frequency in self.letters:
-            for _ in range(frequency):
-                sak.append(letter)
+            sak.extend([letter] * frequency)
         random.shuffle(sak)
         return sak
 
     def getletters(self, num):
-        if num <= len(self.bag):
-            letters = self.bag[:num]
-            self.bag = self.bag[num:]
-            return letters
-        else:
-            return []
+        num = max(0, int(num))
+        letters = self.bag[:num]
+        self.bag = self.bag[num:]
+        return letters
 
     def putbackletters(self, letters):
         self.bag.extend(letters)
@@ -64,25 +100,14 @@ class Player:
     def __init__(self, name):
         self.name = name
         self.score = 0
+        self.letters = []
 
-    def __repr__(self, letters):
-        return f"Player: {self.name}   Score: {self.score}"
+    def __repr__(self):
+        return f"Παίκτης: {self.name}   Σκορ: {self.score}"
 
     def calculate_score(self, word):
-        letter_points = {
-            'Α': 1, 'Ε': 1, 'Η': 1, 'Ι': 1, 'Ν': 1, 'Ο': 1, 'Σ': 1, 'Τ': 1,
-            'Κ': 2, 'Π': 2, 'Ρ': 2, 'Υ': 2,
-            'Λ': 3, 'Μ': 3, 'Ο': 3,
-            'Γ': 4, 'Δ': 4,
-            'Β': 8, 'Φ': 8, 'Χ': 8,
-            'Ζ': 10, 'Θ': 10, 'Ξ': 10, 'Ψ': 10,
-            ' ': 0  # White (wildcard)
-        }
-        score = 0
-        for letter in word:
-            score += letter_points.get(letter, 0)
-        return score
-
+        word = word.strip().upper()
+        return sum(LETTER_POINTS.get(ch, 0) for ch in word)
 
 
 class Human(Player):
@@ -91,20 +116,11 @@ class Human(Player):
         self.previous_letters = []
 
     def play(self):
-        word = input("Εισαγωγή λέξης: ")
-        return word
-
-    def __repr__(self):
-        return f"Παίκτης: {self.name}   Σκορ: {self.score}"
-
-    def play(self):
-        word = input("Εισαγωγή λέξης: ")
-
+        word = input("Εισαγωγή λέξης (p=pass, q=quit): ").strip()
         if word.lower() == "p":
-            self.previous_letters = self.letters.copy()  
-            self.letters = []  
-            return "p" 
-
+            self.previous_letters = self.letters.copy()
+            self.letters = []
+            return "p"
         return word
 
 
@@ -115,22 +131,14 @@ class Computer(Player):
         self.word_played = ""
 
     def __repr__(self):
-        return f"Παίκτης: PC     Σκορ: {self.score}"
-    
-    def is_valid_word(self, word, letters):
-        with open("greek7.txt", "r", encoding="utf-8") as file:
-            valid_words = file.read().splitlines()
-        return word.upper() in valid_words and self.is_word_possible(word, letters)
+        return f"Παίκτης: {self.name} (PC)   Σκορ: {self.score}"
 
-    
-    def is_word_possible(self, word, letters):
-        letters_str = "".join(letters)  # Convert letters list to string
-        for char in word:
-            if char not in letters_str:
-                return False
-            letters_str = letters_str.replace(char, '', 1)
-        return True
-    
+    def is_valid_word(self, word, letters):
+        w = word.strip().upper()
+        if w not in VALID_WORDS:
+            return False
+        return can_form_word(w, letters)
+
     def play(self, letters):
         if self.mode == "MIN Letters":
             return self.play_min_letters(letters)
@@ -138,38 +146,37 @@ class Computer(Player):
             return self.play_max_letters(letters)
         elif self.mode == "SMART":
             return self.play_smart(letters)
+        return "p"
 
     def play_min_letters(self, letters):
         for num_letters in range(2, 8):
-            permutations = itertools.permutations(letters, num_letters)
-            for permutation in permutations:
+            for permutation in itertools.permutations(letters, num_letters):
                 word = "".join(permutation)
                 if self.is_valid_word(word, letters):
                     return word
-        return ""
+        return "p"
 
     def play_max_letters(self, letters):
         for num_letters in range(7, 1, -1):
-            permutations = itertools.permutations(letters, num_letters)
-            for permutation in permutations:
+            for permutation in itertools.permutations(letters, num_letters):
                 word = "".join(permutation)
                 if self.is_valid_word(word, letters):
                     return word
-        return ""
+        return "p"
 
     def play_smart(self, letters):
-        max_score = 0
-        smart_word = ""
+        max_score = -1
+        best = "p"
         for num_letters in range(2, 8):
-            permutations = itertools.permutations(letters, num_letters)
-            for permutation in permutations:
+            for permutation in itertools.permutations(letters, num_letters):
                 word = "".join(permutation)
                 if self.is_valid_word(word, letters):
                     score = self.calculate_score(word)
                     if score > max_score:
                         max_score = score
-                        smart_word = word
-        return smart_word
+                        best = word
+        return best
+
 
 class Game:
     def __init__(self, players, num_letters):
@@ -177,13 +184,9 @@ class Game:
         self.num_letters = num_letters
         self.sak = SakClass()
 
-    def __repr__(self):
-        return f"Game: Players - {', '.join([player.name for player in self.players])}, Number of Letters - {self.num_letters}"
-
     def setup(self):
         for player in self.players:
-            letters = self.sak.getletters(self.num_letters)
-            player.letters = letters
+            player.letters = self.sak.getletters(self.num_letters)
 
     def end(self):
         print("\nΛήξη παιχνιδιού.")
@@ -191,6 +194,45 @@ class Game:
         for player in self.players:
             print(player)
 
+    def save_game_data(self, path=SAVE_PATH):
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(self, file, ensure_ascii=False, cls=GameEncoder, indent=2)
+
+    def is_valid_word(self, word, letters):
+        w = word.strip().upper()
+        if w not in VALID_WORDS:
+            return False
+        return can_form_word(w, letters)
+
+    def calculate_score(self, word):
+        w = word.strip().upper()
+        return sum(LETTER_POINTS.get(ch, 0) for ch in w)
+
+    def _consume_letters_and_refill(self, player, word):
+        # αφαιρεί letters (με σωστό πλήθος) και συμπληρώνει από το σακουλάκι
+        word = word.strip().upper()
+
+        # Χειρισμός blanks: αν λείπει γράμμα, “καίμε” ένα blank.
+        rack = Counter(player.letters)
+        used = []
+
+        for ch in word:
+            if rack.get(ch, 0) > 0:
+                rack[ch] -= 1
+                used.append(ch)
+            else:
+                rack[' '] -= 1
+                used.append(' ')  # κάηκε blank
+
+        # ξαναφτιάχνουμε τη λίστα γραμμάτων του παίκτη από το Counter
+        new_letters_list = []
+        for ch, cnt in rack.items():
+            new_letters_list.extend([ch] * cnt)
+        player.letters = new_letters_list
+
+        # refill
+        drawn = self.sak.getletters(len(used))
+        player.letters.extend(drawn)
 
     def run(self):
         while self.sak.get_remaining_letters() >= self.num_letters:
@@ -208,22 +250,17 @@ class Game:
 
                     if word.lower() == "p":
                         print(f"{player.name} έκανε pass.")
-                        self.sak.putbackletters(player.previous_letters)  # βάζει τα προηγούμενα γράμματα στο σακουλάκι
-                        player.letters = self.sak.getletters(self.num_letters)  # διαλέγει νέα γράμματα για τον παίκτη
+                        self.sak.putbackletters(player.previous_letters)
+                        player.letters = self.sak.getletters(self.num_letters)
+                        continue
+
+                    if self.is_valid_word(word, player.letters):
+                        score = self.calculate_score(word)
+                        player.score += score
+                        print(f"Έγκυρη λέξη. +{score} πόντοι!")
+                        self._consume_letters_and_refill(player, word)
                     else:
-                        if self.is_valid_word(word, player.letters):
-                            score = self.calculate_score(word)
-                            player.score += score
-                            print(f"Ανταμοίφθηκαν {score} πόντοι!")
-                            used_letters = []
-                            for letter in word:
-                                if letter in player.letters:
-                                    player.letters.remove(letter)
-                                    used_letters.append(letter)
-                            new_letters = self.sak.getletters(len(used_letters))
-                            player.letters.extend(new_letters)
-                        else:
-                            print("Εσφαλμένη λέξη! Δεν ανταμοίφθηκαν πόντοι.")
+                        print("Εσφαλμένη λέξη (είτε δεν υπάρχει στο λεξικό είτε δεν φτιάχνεται από τα γράμματα).")
 
                 else:
                     word = player.play(player.letters)
@@ -232,49 +269,17 @@ class Game:
                         print(f"{player.name} έκανε pass.")
                         self.sak.putbackletters(player.letters)
                         player.letters = self.sak.getletters(self.num_letters)
+                        continue
+
+                    if self.is_valid_word(word, player.letters):
+                        score = self.calculate_score(word)
+                        player.score += score
+                        player.word_played = word.strip().upper()
+                        print(f"{player.name} διάλεξε: {player.word_played}")
+                        print(f"+{score} πόντοι!")
+                        self._consume_letters_and_refill(player, word)
                     else:
-                        if self.is_valid_word(word, player.letters):
-                            score = self.calculate_score(word)
-                            player.score += score
-                            player.word_played = word
-                            print(f"{player.name} διάλεξε τη λέξη: {player.word_played}")
-                            print(f"Ανταμοίφθηκαν {score} πόντοι!")
-                            used_letters = []
-                            for letter in word:
-                                if letter in player.letters:
-                                    player.letters.remove(letter)
-                                    used_letters.append(letter)
-                            new_letters = self.sak.getletters(len(used_letters))
-                            player.letters.extend(new_letters)
-                        else:
-                            print("Εσφαλμένη λέξη! Δεν ανταμοίφθηκαν πόντοι.")
-
-    def save_game_data(data):
-        with open("game_data.json", "w") as file:
-            json.dump(data, file, cls=GameEncoder)
-
-    def is_valid_word(self, word, letters):
-        word = word.upper()
-        for letter in word:
-            if letter not in letters:
-                return False
-        with open("greek7.txt", "r", encoding="utf-8") as file:
-            valid_words = file.read().splitlines()
-        return word in valid_words
-
-    def calculate_score(self, word):
-        letter_points = {
-            'Α': 1, 'Ε': 1, 'Η': 1, 'Ι': 1, 'Ν': 1, 'Ο': 1, 'Σ': 1, 'Τ': 1,
-            'Κ': 2, 'Π': 2, 'Ρ': 2, 'Υ': 2,
-            'Λ': 3, 'Μ': 3, 'Γ': 3,
-            'Δ': 4, 'Φ': 8, 'Χ': 8,
-            'Ζ': 10, 'Θ': 10, 'Ξ': 10, 'Ψ': 10,
-            ' ': 0  # White (wildcard)
-        }
-        score = 0
-        for letter in word:
-            score += letter_points.get(letter, 0)
-        return score
-
-    def __str__(self):
-        return f"Game(players={self.players}, num_letters={self.num_letters})"
+                        # αν για κάποιο λόγο δεν βγαίνει έγκυρη, κάνε pass
+                        print(f"{player.name} δεν βρήκε έγκυρη λέξη -> pass.")
+                        self.sak.putbackletters(player.letters)
+                        player.letters = self.sak.getletters(self.num_letters)

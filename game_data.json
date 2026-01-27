@@ -1,1 +1,32 @@
-{"players": [{"name": "", "score": 11, "letters": ["\u0394", "\u0399", "\u03a1", "\u0399", "\u03a4", "\u0391", "\u039e"]}, {"name": "PC", "score": 11}], "num_letters": 7}
+{
+  "players": [
+    {
+      "name": "κοστισ",
+      "score": 39,
+      "letters": [
+        "Ο",
+        "Ν",
+        "Ν",
+        "Χ",
+        "Η",
+        "Π",
+        "Β"
+      ]
+    },
+    {
+      "name": "PC",
+      "score": 37,
+      "letters": [
+        "Υ",
+        "Ο",
+        "Α",
+        "Ρ",
+        "Σ",
+        "Λ",
+        " "
+      ],
+      "mode": "MIN Letters"
+    }
+  ],
+  "num_letters": 7
+}

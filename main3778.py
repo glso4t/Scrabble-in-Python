@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 from classes import SakClass, Human, Computer, Game, Game, GameEncoder
 import json
 
@@ -163,6 +164,6 @@ def main():
         game.setup()
         game.run()
         game.save_game_data()
-
+        print("Αποθηκεύτηκε το παιχνίδι στο game_data.json")
 if __name__ == "__main__":
     main()
